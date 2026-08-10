@@ -1,0 +1,47 @@
+{
+  "name": "ruff-fix-on-save",
+  "displayName": "Ruff Fix on Save",
+  "description": "Automatically apply selected Ruff fixes before saving Python files.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "author": "Alexey Kunitsa",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
+  "main": "./out/extension.js",
+  "scripts": {
+    "compile": "tsc -p ./",
+    "package": "npm run compile && npx @vscode/vsce package"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ruffFixOnSave.execute",
+        "title": "Execute",
+        "category": "Ruff Fix on Save"
+      }
+    ]
+  },
+  "dependencies": {
+    "toml": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/a-kunitsa/ruff-fix-on-save"
+  }
+}
