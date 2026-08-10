@@ -10,8 +10,7 @@ import { CONFIG } from "./config";
  * Output channel for short diagnostic messages.
  *
  * We intentionally don't print Ruff stdout here because
- * stdout contains the resulting source code when Ruff
- * processes the file through stdin.
+ * stdout contains the resulting source code.
  */
 const output = vscode.window.createOutputChannel(
     "Ruff Fix on Save"
@@ -24,8 +23,8 @@ interface TomlDocument {
 /**
  * Extension entry point.
  *
- * The extension is activated by VS Code for Python files
- * according to the activationEvents section in package.json.
+ * The extension is activated by VS Code according to
+ * activationEvents in package.json.
  */
 export function activate(
     context: vscode.ExtensionContext
@@ -40,8 +39,8 @@ export function activate(
      * Cmd+Shift+P
      * → Ruff Fix on Save: Execute
      *
-     * This uses exactly the same Ruff logic as automatic
-     * fixing on save.
+     * The command uses exactly the same Ruff logic
+     * as automatic fixing on save.
      */
     const executeCommand =
         vscode.commands.registerCommand(
@@ -58,13 +57,20 @@ export function activate(
                     return;
                 }
 
-                // The command only makes sense for Python files.
+                /**
+                 * Check the actual file extension rather than
+                 * relying on VS Code's languageId.
+                 *
+                 * This allows the supported file types to be
+                 * controlled from config.ts.
+                 */
                 if (
-                    editor.document.languageId !==
-                    "python"
+                    !isSupportedDocument(
+                        editor.document
+                    )
                 ) {
                     vscode.window.showInformationMessage(
-                        "The active document is not a Python file."
+                        "The active document is not supported by Ruff Fix on Save."
                     );
 
                     return;
@@ -81,9 +87,7 @@ export function activate(
                 /**
                  * Apply Ruff's result through the VS Code API.
                  *
-                 * Ruff never modifies the file on disk directly.
-                 * This is important because VS Code is currently
-                 * managing the document and its save operation.
+                 * Ruff does not modify the file on disk directly.
                  */
                 const workspaceEdit =
                     new vscode.WorkspaceEdit();
@@ -109,16 +113,16 @@ export function activate(
     /**
      * Run Ruff before a manual save.
      *
-     * onWillSaveTextDocument is also triggered by VS Code
-     * Auto Save, so we explicitly ignore all save reasons
-     * except a manual save (Cmd+S / Ctrl+S).
+     * onWillSaveTextDocument is also triggered by Auto Save,
+     * therefore we explicitly ignore non-manual saves.
      */
     const saveHandler =
         vscode.workspace.onWillSaveTextDocument(
             (event) => {
                 if (
-                    event.document.languageId !==
-                    "python"
+                    !isSupportedDocument(
+                        event.document
+                    )
                 ) {
                     return;
                 }
@@ -126,20 +130,25 @@ export function activate(
                 /**
                  * Ignore Auto Save.
                  *
-                 * This prevents Ruff from unexpectedly changing
-                 * the document after the configured Auto Save delay.
+                 * Ruff should only modify the document when
+                 * the user explicitly saves it.
                  */
                 if (
                     event.reason !==
                     vscode.TextDocumentSaveReason.Manual
                 ) {
+                    output.appendLine(
+                        `Skip auto save: ${path.basename(
+                            event.document.uri.fsPath
+                        )}`
+                    );
+
                     return;
                 }
 
                 /**
-                 * waitUntil tells VS Code that we are going
-                 * to provide edits that must be applied before
-                 * the save operation completes.
+                 * Tell VS Code to wait for Ruff's edits
+                 * before completing the save operation.
                  */
                 event.waitUntil(
                     fixWithRuff(
@@ -160,14 +169,37 @@ export function activate(
 }
 
 /**
+ * Check whether the document is supported by the extension.
+ *
+ * We deliberately use the file extension instead of
+ * document.languageId. This keeps the list of supported
+ * file types in one place: config.ts.
+ */
+function isSupportedDocument(
+    document: vscode.TextDocument
+): boolean {
+    const extension =
+        path.extname(
+            document.uri.fsPath
+        ).toLowerCase();
+
+    return (
+        CONFIG.supportedExtensions
+            .includes(
+                extension as
+                    typeof CONFIG.supportedExtensions[number]
+            )
+    );
+}
+
+/**
  * Run Ruff for the specified document.
  *
  * Ruff receives the current in-memory document contents
- * through stdin instead of reading the file from disk.
+ * through stdin.
  *
- * This is important because during onWillSaveTextDocument
- * the document may contain changes that have not been written
- * to disk yet.
+ * This is important because onWillSaveTextDocument runs
+ * before the document has necessarily been written to disk.
  */
 async function fixWithRuff(
     document: vscode.TextDocument
@@ -182,9 +214,6 @@ async function fixWithRuff(
 
     /**
      * Find the project's pyproject.toml.
-     *
-     * We start in the directory containing the current file
-     * and walk up through parent directories.
      */
     const pyprojectPath =
         await findPyproject(
@@ -221,7 +250,9 @@ async function fixWithRuff(
         `Rules: ${rules.join(", ")}`
     );
 
-    // Keep the current in-memory version of the document.
+    /**
+     * Keep the current in-memory document contents.
+     */
     const originalText =
         document.getText();
 
@@ -231,7 +262,7 @@ async function fixWithRuff(
         /**
          * Run Ruff using stdin.
          *
-         * Ruff returns the fixed source code through stdout.
+         * Ruff returns the resulting source code through stdout.
          */
         fixedText = await runRuff(
             document.uri.fsPath,
@@ -246,7 +277,7 @@ async function fixWithRuff(
     }
 
     /**
-     * Ruff didn't change anything.
+     * Ruff did not change the document.
      */
     if (
         fixedText === undefined ||
@@ -266,8 +297,8 @@ async function fixWithRuff(
     /**
      * Replace the entire document with Ruff's result.
      *
-     * A single full-document edit keeps the implementation
-     * simple and lets VS Code handle the actual document update.
+     * Using one TextEdit keeps the implementation simple
+     * and lets VS Code handle the actual document update.
      */
     const fullRange =
         new vscode.Range(
@@ -291,7 +322,7 @@ async function fixWithRuff(
  * Example:
  *
  * /project/src/package/file.py
- *                     ↓
+ *                       ↓
  * /project/src/package/pyproject.toml
  * /project/src/pyproject.toml
  * /project/pyproject.toml  ← found
@@ -315,13 +346,15 @@ async function findPyproject(
 
             return candidate;
         } catch {
-            // The file isn't here. Continue with the parent directory.
+            // Continue searching in the parent directory.
         }
 
         const parent =
             path.dirname(directory);
 
-        // We reached the filesystem root.
+        /**
+         * We reached the filesystem root.
+         */
         if (parent === directory) {
             return undefined;
         }
@@ -333,8 +366,7 @@ async function findPyproject(
 /**
  * Read the fix-on-save rules from pyproject.toml.
  *
- * The TOML section and key are intentionally configurable
- * through CONFIG instead of being hard-coded here.
+ * The TOML section and key are configured in config.ts.
  */
 async function readFixOnSaveRules(
     pyprojectPath: string
@@ -349,8 +381,8 @@ async function readFixOnSaveRules(
 
     try {
         /**
-         * Use a real TOML parser instead of manually parsing
-         * the configuration file.
+         * Use a real TOML parser instead of manually
+         * parsing the configuration file.
          */
         parsed =
             toml.parse(
@@ -374,11 +406,11 @@ async function readFixOnSaveRules(
     /**
      * Resolve the configured TOML section.
      *
-     * For example, if CONFIG.tomlSection is:
+     * Example:
      *
      * tool.ruff_fix_on_save
      *
-     * we resolve:
+     * becomes:
      *
      * parsed.tool.ruff_fix_on_save
      */
@@ -398,14 +430,6 @@ async function readFixOnSaveRules(
 
     /**
      * Read the configured rules array.
-     *
-     * Example:
-     *
-     * fixable = [
-     *     "F401",
-     *     "I001",
-     *     "C408",
-     * ]
      */
     const value =
         section[
@@ -421,7 +445,7 @@ async function readFixOnSaveRules(
     }
 
     /**
-     * Keep only non-empty string values.
+     * Keep only non-empty strings.
      */
     return value.filter(
         (
@@ -485,7 +509,7 @@ function getTomlSection(
 /**
  * Run Ruff using the current document contents.
  *
- * Ruff command:
+ * Command:
  *
  * ruff check
  *   --fix
@@ -493,11 +517,11 @@ function getTomlSection(
  *   --stdin-filename /path/to/file.py
  *   -
  *
- * The final "-" tells Ruff to read the source code from stdin.
+ * The final "-" tells Ruff to read the source from stdin.
  *
- * --stdin-filename is important because Ruff can then determine
- * the correct file type and apply configuration appropriate
- * for the actual Python file.
+ * --stdin-filename tells Ruff what kind of file it is
+ * processing and allows it to apply the appropriate
+ * configuration.
  */
 function runRuff(
     filePath: string,
@@ -537,8 +561,7 @@ function runRuff(
             /**
              * stdout contains the resulting source code.
              *
-             * Do NOT write stdout to the Output channel because
-             * it can contain the entire Python file.
+             * Do not write it to the Output channel.
              */
             process.stdout.on(
                 "data",
@@ -549,9 +572,9 @@ function runRuff(
             );
 
             /**
-             * stderr contains Ruff diagnostics and errors.
+             * stderr contains Ruff diagnostics.
              *
-             * We only show it when Ruff itself fails.
+             * We only display it when Ruff itself fails.
              */
             process.stderr.on(
                 "data",
@@ -562,9 +585,10 @@ function runRuff(
             );
 
             /**
-             * This happens when the ruff executable itself
-             * cannot be started, for example when Ruff isn't
-             * available in the PATH used by VS Code.
+             * Ruff executable could not be started.
+             *
+             * Usually this means Ruff isn't available
+             * in the PATH visible to VS Code.
              */
             process.on(
                 "error",
@@ -591,12 +615,11 @@ function runRuff(
                     /**
                      * Ruff exit codes:
                      *
-                     * 0 = no violations
-                     * 1 = violations were found
+                     * 0 = no violations / all fixed
+                     * 1 = violations remain
+                     * 2 = actual error
                      *
-                     * Both are normal results for this extension.
-                     *
-                     * Other exit codes indicate an actual error.
+                     * Both 0 and 1 are valid results for us.
                      */
                     if (
                         code !== 0 &&
