@@ -40,6 +40,10 @@
     "@vscode/vsce": "^3.0.0",
     "typescript": "^5.0.0"
   },
+  "homepage": "https://github.com/a-kunitsa/ruff-fix-on-save",
+  "bugs": {
+    "url": "https://github.com/a-kunitsa/ruff-fix-on-save/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/a-kunitsa/ruff-fix-on-save"
